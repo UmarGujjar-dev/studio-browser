@@ -82,14 +82,25 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   border: 1px solid var(--color-border-primary, #2c2f36);
   background: var(--color-background-secondary, #1f2228);
   color: var(--color-text-primary, #e8eaed);
   border-radius: 6px;
-  padding: 4px 8px;
+  padding: 5px 8px;
   cursor: pointer;
   font-size: 12px;
   white-space: nowrap;
+  line-height: 1;
+}
+
+.sb-spin {
+  animation: sb-spin 1s linear infinite;
+}
+
+@keyframes sb-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .sb-icon-btn:hover {

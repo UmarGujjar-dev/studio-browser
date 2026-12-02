@@ -179,12 +179,12 @@ export class BrowserController {
         downloadPath: quarantineDir,
         eventsEnabled: true,
       })
-      .catch(() => {});
+      .catch(() => { });
 
     // Global CDP event listeners routed by sessionId
     cdp.on('Page.screencastFrame', async (params, sid) => {
       if (!sid) return;
-      await cdp.send('Page.screencastFrameAck', { sessionId: params.sessionId }, sid).catch(() => {});
+      await cdp.send('Page.screencastFrameAck', { sessionId: params.sessionId }, sid).catch(() => { });
       const tabId = this.sessionToTab.get(sid);
       if (tabId && tabId === this.activeTabId && this.screencastWanted) {
         const meta = (params.metadata ?? {}) as { deviceWidth?: number; deviceHeight?: number };
@@ -206,7 +206,7 @@ export class BrowserController {
       const resourceType = String(ev.resourceType ?? '');
       try {
         if (this.policy.getConfig().leanMode && (resourceType === 'Image' || resourceType === 'Font' || resourceType === 'Media')) {
-          await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sid).catch(() => {});
+          await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sid).catch(() => { });
           return;
         }
         if (reqUrl.startsWith('http://') || reqUrl.startsWith('https://') || reqUrl.startsWith('file://')) {
@@ -219,13 +219,13 @@ export class BrowserController {
               status: 'blocked',
               details: { reason: check.reason, resourceType },
             });
-            await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sid).catch(() => {});
+            await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sid).catch(() => { });
             return;
           }
         }
-        await cdp.send('Fetch.continueRequest', { requestId }, sid).catch(() => {});
+        await cdp.send('Fetch.continueRequest', { requestId }, sid).catch(() => { });
       } catch {
-        await cdp.send('Fetch.continueRequest', { requestId }, sid).catch(() => {});
+        await cdp.send('Fetch.continueRequest', { requestId }, sid).catch(() => { });
       }
     });
 
@@ -300,7 +300,7 @@ export class BrowserController {
         const tabId = this.sessionToTab.get(parentSid);
         if (tabId) {
           this.tabs.get(tabId)?.oopifSessions.add(childSid);
-          void cdp.send('Runtime.enable', {}, childSid).catch(() => {});
+          void cdp.send('Runtime.enable', {}, childSid).catch(() => { });
         }
       }
     });
@@ -333,7 +333,7 @@ export class BrowserController {
       }
     });
 
-    await cdp.send('Target.setDiscoverTargets', { discover: true }).catch(() => {});
+    await cdp.send('Target.setDiscoverTargets', { discover: true }).catch(() => { });
 
     // Attach to existing page target or create one
     const targetsRes = await cdp.send<{ targetInfos?: Array<{ type: string; targetId: string; url: string; title: string }> }>('Target.getTargets');
@@ -456,7 +456,7 @@ export class BrowserController {
     } else if (this.browser) {
       for (const tab of this.tabs.values()) {
         if (tab.screencasting) {
-          await this.browser.cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => {});
+          await this.browser.cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => { });
           tab.screencasting = false;
         }
       }
@@ -468,7 +468,7 @@ export class BrowserController {
     const cdp = this.browser.cdp;
     for (const tab of this.tabs.values()) {
       if (tab.id !== this.activeTabId && tab.screencasting) {
-        await cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => {});
+        await cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => { });
         tab.screencasting = false;
       }
     }
@@ -506,7 +506,7 @@ export class BrowserController {
         { width, height, deviceScaleFactor: preset.dpr, mobile: preset.mobile },
         tab.sessionId,
       )
-      .catch(() => {});
+      .catch(() => { });
 
     await cdp
       .send(
@@ -519,10 +519,10 @@ export class BrowserController {
         },
         tab.sessionId,
       )
-      .catch(() => {});
+      .catch(() => { });
 
     const net = NETWORK_PRESETS[this.emulation.network];
-    await cdp.send('Network.emulateNetworkConditions', net, tab.sessionId).catch(() => {});
+    await cdp.send('Network.emulateNetworkConditions', net, tab.sessionId).catch(() => { });
   }
 
   public async setEmulation(patch: Partial<EmulationConfig>): Promise<EmulationConfig> {
@@ -532,7 +532,7 @@ export class BrowserController {
       if (tab) {
         await this.applyEmulationToTab(tab);
         if (tab.screencasting && this.browser) {
-          await this.browser.cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => {});
+          await this.browser.cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => { });
           tab.screencasting = false;
           await this.startScreencastOnActive();
         }
@@ -546,7 +546,7 @@ export class BrowserController {
     const tab = this.tabs.get(tabId);
     if (!tab) throw new Error(`Tab not found: ${tabId}`);
     this.activeTabId = tabId;
-    await this.browser?.cdp.send('Page.bringToFront', {}, tab.sessionId).catch(() => {});
+    await this.browser?.cdp.send('Page.bringToFront', {}, tab.sessionId).catch(() => { });
     if (this.screencastWanted) {
       await this.startScreencastOnActive();
     }
@@ -576,7 +576,7 @@ export class BrowserController {
   public async closeTab(tabId: string): Promise<TabInfo[]> {
     const tab = this.tabs.get(tabId);
     if (!tab || !this.browser) return this.getTabs();
-    await this.browser.cdp.send('Target.closeTarget', { targetId: tab.targetId }).catch(() => {});
+    await this.browser.cdp.send('Target.closeTarget', { targetId: tab.targetId }).catch(() => { });
     this.tabs.delete(tabId);
     this.sessionToTab.delete(tab.sessionId);
     if (this.tabs.size === 0) {
@@ -1185,7 +1185,7 @@ export class BrowserController {
         }
         document.body.appendChild(c);
       })()`;
-      await cdp.send('Runtime.evaluate', { expression: expr }, tab.sessionId).catch(() => {});
+      await cdp.send('Runtime.evaluate', { expression: expr }, tab.sessionId).catch(() => { });
     }
 
     try {
@@ -1193,7 +1193,7 @@ export class BrowserController {
       return { base64: res.data, mimeType: 'image/jpeg' };
     } finally {
       if (annotate) {
-        await cdp.send('Runtime.evaluate', { expression: `document.getElementById('__sb_som_overlay__')?.remove()` }, tab.sessionId).catch(() => {});
+        await cdp.send('Runtime.evaluate', { expression: `document.getElementById('__sb_som_overlay__')?.remove()` }, tab.sessionId).catch(() => { });
       }
     }
   }
@@ -1270,16 +1270,16 @@ export class BrowserController {
       return;
     }
     if (msg.type === 'navigate') {
-      await this.navigate(msg.url).catch(() => {});
+      await this.navigate(msg.url).catch(() => { });
       return;
     }
     if (msg.type === 'nav_action') {
       await this.ensureBrowser();
       const tab = this.getActiveTab();
       const cdp = this.browser!.cdp;
-      if (msg.action === 'reload') await cdp.send('Page.reload', {}, tab.sessionId).catch(() => {});
-      if (msg.action === 'back') await cdp.send('Runtime.evaluate', { expression: 'history.back()' }, tab.sessionId).catch(() => {});
-      if (msg.action === 'forward') await cdp.send('Runtime.evaluate', { expression: 'history.forward()' }, tab.sessionId).catch(() => {});
+      if (msg.action === 'reload') await cdp.send('Page.reload', {}, tab.sessionId).catch(() => { });
+      if (msg.action === 'back') await cdp.send('Runtime.evaluate', { expression: 'history.back()' }, tab.sessionId).catch(() => { });
+      if (msg.action === 'forward') await cdp.send('Runtime.evaluate', { expression: 'history.forward()' }, tab.sessionId).catch(() => { });
       this.snapshotEngine.markDirty(tab.id);
       return;
     }
@@ -1300,7 +1300,7 @@ export class BrowserController {
         if (tab) {
           await this.applyEmulationToTab(tab);
           if (tab.screencasting && this.browser) {
-            await this.browser.cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => {});
+            await this.browser.cdp.send('Page.stopScreencast', {}, tab.sessionId).catch(() => { });
             tab.screencasting = false;
             await this.startScreencastOnActive();
           }
@@ -1335,14 +1335,14 @@ export class BrowserController {
           },
           tab.sessionId,
         )
-        .catch(() => {});
+        .catch(() => { });
       this.snapshotEngine.markDirty(tab.id);
       return;
     }
 
     if (msg.type === 'insert_text') {
       this.macros.recordStep({ action: 'type', text: msg.text });
-      await cdp.send('Input.insertText', { text: msg.text }, tab.sessionId).catch(() => {});
+      await cdp.send('Input.insertText', { text: msg.text }, tab.sessionId).catch(() => { });
       this.snapshotEngine.markDirty(tab.id);
       return;
     }
@@ -1354,7 +1354,7 @@ export class BrowserController {
           { text: msg.text, selectionStart: msg.selectionStart, selectionEnd: msg.selectionEnd },
           tab.sessionId,
         )
-        .catch(() => {});
+        .catch(() => { });
       return;
     }
 
@@ -1375,7 +1375,7 @@ export class BrowserController {
           },
           tab.sessionId,
         )
-        .catch(() => {});
+        .catch(() => { });
       this.snapshotEngine.markDirty(tab.id);
     }
   }

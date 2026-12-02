@@ -4,6 +4,27 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  Check,
+  Circle,
+  Globe,
+  Loader2,
+  Lock,
+  MousePointer2,
+  Paperclip,
+  Plus,
+  RotateCw,
+  ShieldAlert,
+  Square,
+  Terminal,
+  Unlock,
+  User,
+  X,
+  Zap,
+} from 'lucide-react';
 
 interface TabInfo {
   id: string;
@@ -102,6 +123,7 @@ export function App() {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const imeRef = useRef<HTMLTextAreaElement | null>(null);
   const frameSizeRef = useRef({ width: 1280, height: 800 });
+  const decodingFrameRef = useRef(false);
 
   const [connected, setConnected] = useState(false);
   const [tabs, setTabs] = useState<TabInfo[]>([]);
@@ -178,22 +200,33 @@ export function App() {
             sendWs({ type: 'resize', width: Math.max(400, rect.width), height: Math.max(300, rect.height) });
           }
         } else if (msg.type === 'frame') {
+          if (decodingFrameRef.current) return; // Drop stale frame if GPU decode is still in flight
           const data = String(msg.data ?? '');
           const w = Number(msg.width ?? 1280);
           const h = Number(msg.height ?? 800);
           frameSizeRef.current = { width: w, height: h };
-          const img = new Image();
-          img.onload = () => {
-            const canvas = canvasRef.current;
-            if (!canvas) return;
-            if (canvas.width !== w || canvas.height !== h) {
-              canvas.width = w;
-              canvas.height = h;
-            }
-            const ctx = canvas.getContext('2d');
-            if (ctx) ctx.drawImage(img, 0, 0, w, h);
-          };
-          img.src = `data:image/jpeg;base64,${data}`;
+          decodingFrameRef.current = true;
+          const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+          const blob = new Blob([bytes], { type: 'image/jpeg' });
+          void createImageBitmap(blob)
+            .then((bitmap) => {
+              requestAnimationFrame(() => {
+                const canvas = canvasRef.current;
+                if (canvas) {
+                  if (canvas.width !== w || canvas.height !== h) {
+                    canvas.width = w;
+                    canvas.height = h;
+                  }
+                  const ctx = canvas.getContext('2d', { alpha: false });
+                  if (ctx) ctx.drawImage(bitmap, 0, 0, w, h);
+                }
+                bitmap.close();
+                decodingFrameRef.current = false;
+              });
+            })
+            .catch(() => {
+              decodingFrameRef.current = false;
+            });
         } else if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
           const t = msg.tabs as TabInfo[];
           setTabs(t);
@@ -240,6 +273,16 @@ export function App() {
   };
 
   useEffect(() => {
+    // Standalone mode (when opened directly at http://127.0.0.1:19225 outside an MCP host iframe)
+    const standalone = (window as unknown as { __STUDIO_BROWSER_STANDALONE__?: { wsUrl: string; wsToken: string } })
+      .__STUDIO_BROWSER_STANDALONE__;
+    if (standalone?.wsUrl && standalone?.wsToken) {
+      connectWs(standalone.wsUrl, standalone.wsToken);
+      return () => {
+        wsRef.current?.close();
+      };
+    }
+
     const app = new McpApp({ name: 'Studio Browser', version: '1.0.0' }, {});
     mcpAppRef.current = app;
 
@@ -465,33 +508,35 @@ export function App() {
             onClick={() => sendWs({ type: 'tab_action', action: 'switch', tabId: t.id })}
             title={t.url}
           >
-            <span className="sb-tab-title">{t.loading ? '⟳ ' : ''}{t.title || 'New Tab'}</span>
+            {t.loading ? <Loader2 size={12} className="sb-spin" /> : <Globe size={12} />}
+            <span className="sb-tab-title">{t.title || 'New Tab'}</span>
             <button
               className="sb-tab-close"
               onClick={(ev) => {
                 ev.stopPropagation();
                 sendWs({ type: 'tab_action', action: 'close', tabId: t.id });
               }}
+              aria-label="Close tab"
             >
-              ×
+              <X size={12} />
             </button>
           </div>
         ))}
         <button className="sb-icon-btn" onClick={() => sendWs({ type: 'tab_action', action: 'new' })} title="New Tab">
-          +
+          <Plus size={14} />
         </button>
       </div>
 
       {/* Address & Control Bar */}
       <div className="sb-toolbar">
         <button className="sb-icon-btn" onClick={() => sendWs({ type: 'nav_action', action: 'back' })} title="Back">
-          ←
+          <ArrowLeft size={14} />
         </button>
         <button className="sb-icon-btn" onClick={() => sendWs({ type: 'nav_action', action: 'forward' })} title="Forward">
-          →
+          <ArrowRight size={14} />
         </button>
         <button className="sb-icon-btn" onClick={() => sendWs({ type: 'nav_action', action: 'reload' })} title="Reload">
-          ↻
+          <RotateCw size={14} />
         </button>
 
         <form
@@ -515,10 +560,10 @@ export function App() {
           onChange={(e) => sendWs({ type: 'set_emulation', emulation: { device: e.target.value } })}
           title="Responsive Device Preset"
         >
-          <option value="desktop">🖥 Desktop</option>
-          <option value="laptop">💻 Laptop</option>
-          <option value="tablet">📱 Tablet</option>
-          <option value="mobile">📲 Mobile</option>
+          <option value="desktop">Desktop</option>
+          <option value="laptop">Laptop</option>
+          <option value="tablet">Tablet</option>
+          <option value="mobile">Mobile</option>
         </select>
 
         <button
@@ -530,7 +575,8 @@ export function App() {
           }}
           title="Pick Element — hover to highlight & click to send HTML, styles, selector, and screenshot to chat"
         >
-          ▸ Pick
+          <MousePointer2 size={14} />
+          <span>Pick</span>
         </button>
 
         <button
@@ -538,7 +584,8 @@ export function App() {
           onClick={toggleAgentLogin}
           title="Allow Agent Login — when enabled, the agent can type user-provided login passwords in Studio Browser"
         >
-          {policy.allowAgentLogin ? '🔓 Login: Agent' : '🔒 Login: You'}
+          {policy.allowAgentLogin ? <Unlock size={14} /> : <Lock size={14} />}
+          <span>{policy.allowAgentLogin ? 'Login: Agent' : 'Login: You'}</span>
         </button>
 
         <button
@@ -553,7 +600,8 @@ export function App() {
           }}
           title="Teach Mode — record your actions as a reusable macro"
         >
-          {recordingMacro ? '⏹ Save' : '⏺ Teach'}
+          {recordingMacro ? <Square size={13} /> : <Circle size={13} />}
+          <span>{recordingMacro ? 'Save' : 'Teach'}</span>
         </button>
 
         <button
@@ -561,7 +609,8 @@ export function App() {
           onClick={toggleLeanMode}
           title="Lean Mode (blocks images/fonts for faster research)"
         >
-          ⚡ Lean
+          <Zap size={14} />
+          <span>Lean</span>
         </button>
 
         <button
@@ -571,12 +620,14 @@ export function App() {
           }
           title="Toggle between Agent Driving and User Control"
         >
-          {controlMode === 'agent' ? '🤖 Agent' : '👤 You'}
+          {controlMode === 'agent' ? <Bot size={14} /> : <User size={14} />}
+          <span>{controlMode === 'agent' ? 'Agent' : 'You'}</span>
         </button>
 
         {canContext && (
           <button className="sb-icon-btn" onClick={handleAttachContext} title="Attach current page to next chat message">
-            {contextAttached ? '✓ Attached' : '📎 Attach'}
+            {contextAttached ? <Check size={14} /> : <Paperclip size={14} />}
+            <span>{contextAttached ? 'Attached' : 'Attach'}</span>
           </button>
         )}
 
@@ -585,7 +636,7 @@ export function App() {
           onClick={() => setDrawerOpen((o) => !o)}
           title="Toggle DevTools & Action Timeline"
         >
-          🛠
+          <Terminal size={14} />
         </button>
       </div>
 
@@ -635,9 +686,15 @@ export function App() {
 
         {!connected && <div className="sb-status-pill">Connecting to Studio Browser engine...</div>}
         {connected && lastAction && (
-          <div className="sb-status-pill">
-            {lastAction.status === 'running' ? '● ' : lastAction.status === 'blocked' ? '🛡 ' : '✓ '}
-            {lastAction.summary}
+          <div className="sb-status-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {lastAction.status === 'running' ? (
+              <Loader2 size={12} className="sb-spin" />
+            ) : lastAction.status === 'blocked' ? (
+              <ShieldAlert size={12} />
+            ) : (
+              <Check size={12} />
+            )}
+            <span>{lastAction.summary}</span>
           </div>
         )}
 
@@ -670,7 +727,8 @@ export function App() {
         {/* Floating Bottom Picker Dock (like Claude Studio Browser) */}
         {inspectMode && (
           <div className="sb-picker-dock">
-            <span style={{ color: '#60a5fa', fontWeight: 600 }}>▸ Element Picker Active</span>
+            <MousePointer2 size={14} color="#60a5fa" />
+            <span style={{ color: '#60a5fa', fontWeight: 600 }}>Element Picker Active</span>
             <span className="sb-log-muted">Click any element to send to chat</span>
             <button
               className="sb-icon-btn"
@@ -679,17 +737,23 @@ export function App() {
                 setHoverBox(null);
                 setInspected(null);
               }}
+              aria-label="Close element picker"
             >
-              ×
+              <X size={13} />
             </button>
           </div>
         )}
 
         {inspected && (
           <div className="sb-floating-menu" style={{ right: 12, bottom: 56, width: 290, padding: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-              <strong>▸ {inspected.label}</strong>
-              <button className="sb-tab-close" onClick={() => setInspected(null)}>×</button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <MousePointer2 size={13} />
+                {inspected.label}
+              </strong>
+              <button className="sb-tab-close" onClick={() => setInspected(null)} aria-label="Close">
+                <X size={13} />
+              </button>
             </div>
             {inspected.screenshotBase64 && (
               <img
