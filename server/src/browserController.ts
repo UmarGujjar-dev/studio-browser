@@ -68,6 +68,7 @@ const KEY_CODES: Record<string, { code: string; keyCode: number }> = {
 export class BrowserController {
   private browser: LaunchedBrowser | null = null;
   private tabs = new Map<string, ManagedTab>();
+  private attachingTargets = new Map<string, Promise<ManagedTab>>();
   private sessionToTab = new Map<string, string>();
   private activeTabId: string | null = null;
   private controlMode: ControlMode = 'agent';
@@ -345,43 +346,65 @@ export class BrowserController {
   }
 
   private async attachPageTarget(targetId: string, url: string, title: string, makeActive: boolean): Promise<ManagedTab> {
-    const cdp = this.browser!.cdp;
-    const attached = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-    const sid = attached.sessionId;
-    const id = `tab-${crypto.randomUUID().slice(0, 6)}`;
-
-    const tab: ManagedTab = {
-      id,
-      targetId,
-      sessionId: sid,
-      oopifSessions: new Set(),
-      url: url || 'about:blank',
-      title: title || 'New Tab',
-      loading: false,
-      screencasting: false,
-    };
-
-    this.tabs.set(id, tab);
-    this.sessionToTab.set(sid, id);
-
-    await Promise.allSettled([
-      cdp.send('Page.enable', {}, sid),
-      cdp.send('Runtime.enable', {}, sid),
-      cdp.send('Network.enable', {}, sid),
-      cdp.send('DOM.enable', {}, sid),
-      cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid),
-      cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid),
-      cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sid),
-    ]);
-
-    await this.applyEmulationToTab(tab);
-
-    if (makeActive || !this.activeTabId) {
-      await this.switchTab(id);
-    } else {
-      this.broadcastTabsSync();
+    // Idempotent guard: prevent duplicate sessions when Target.targetCreated races with Target.createTarget
+    const existing = Array.from(this.tabs.values()).find((t) => t.targetId === targetId);
+    if (existing) {
+      if (makeActive) await this.switchTab(existing.id);
+      return existing;
     }
-    return tab;
+    const inflight = this.attachingTargets.get(targetId);
+    if (inflight) {
+      const tab = await inflight;
+      if (makeActive) await this.switchTab(tab.id);
+      return tab;
+    }
+
+    const work = (async (): Promise<ManagedTab> => {
+      const cdp = this.browser!.cdp;
+      const attached = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+      const sid = attached.sessionId;
+      const id = `tab-${crypto.randomUUID().slice(0, 6)}`;
+
+      const tab: ManagedTab = {
+        id,
+        targetId,
+        sessionId: sid,
+        oopifSessions: new Set(),
+        url: url || 'about:blank',
+        title: title || 'New Tab',
+        loading: false,
+        screencasting: false,
+      };
+
+      this.tabs.set(id, tab);
+      this.sessionToTab.set(sid, id);
+
+      await Promise.allSettled([
+        cdp.send('Page.enable', {}, sid),
+        cdp.send('Runtime.enable', {}, sid),
+        cdp.send('Network.enable', {}, sid),
+        cdp.send('DOM.enable', {}, sid),
+        cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid),
+        cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid),
+        cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sid),
+      ]);
+
+      await this.applyEmulationToTab(tab);
+
+      if (makeActive || !this.activeTabId) {
+        await this.switchTab(id);
+      } else {
+        this.broadcastTabsSync();
+      }
+      return tab;
+    })();
+
+    this.attachingTargets.set(targetId, work);
+    try {
+      return await work;
+    } finally {
+      this.attachingTargets.delete(targetId);
+    }
   }
 
   private async refreshTabTitle(tab: ManagedTab): Promise<void> {
