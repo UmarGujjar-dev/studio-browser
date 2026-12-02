@@ -42,10 +42,12 @@ export class DevServerBridge {
     this.logs.push(entry);
     if (this.logs.length > 300) this.logs.shift();
 
-    // Auto-detect localhost URLs emitted by Vite, Next.js, Webpack, etc.
-    const urlMatch = clean.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+(?:\/[^\s]*)?/i);
-    if (urlMatch && !this.status.detectedUrl) {
-      this.status.detectedUrl = urlMatch[0];
+    // Auto-detect localhost URLs emitted by Vite, Next.js, Webpack, etc. (ignore system command echo)
+    if (stream !== 'system') {
+      const urlMatch = clean.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+(?:\/[^\s'"`);]*)?/i);
+      if (urlMatch && !this.status.detectedUrl) {
+        this.status.detectedUrl = urlMatch[0];
+      }
     }
 
     this.onLog(entry, this.getStatus());
@@ -63,11 +65,9 @@ export class DevServerBridge {
       startedAt: Date.now(),
     };
 
-    const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
-    const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-c', command];
-
-    const proc = spawn(shell, args, {
+    const proc = spawn(command, {
       cwd,
+      shell: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });

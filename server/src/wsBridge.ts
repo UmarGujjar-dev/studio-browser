@@ -148,6 +148,25 @@ export class WsBridge {
     }
   }
 
+  /**
+   * Zero-lag binary frame broadcast (~33% less bandwidth than base64 JSON).
+   * Header (8 bytes): magic(0x5342 'SB') + width(uint16BE) + height(uint16BE) + format(uint16BE: 1=jpeg, 2=webp)
+   */
+  public broadcastBinaryFrame(rawImageBytes: Buffer, width: number, height: number, format: 'jpeg' | 'webp' = 'jpeg'): void {
+    if (this.authedClients.size === 0) return;
+    const header = Buffer.allocUnsafe(8);
+    header.writeUInt16BE(0x5342, 0);
+    header.writeUInt16BE(Math.min(65535, Math.max(1, Math.round(width))), 2);
+    header.writeUInt16BE(Math.min(65535, Math.max(1, Math.round(height))), 4);
+    header.writeUInt16BE(format === 'webp' ? 2 : 1, 6);
+    const packet = Buffer.concat([header, rawImageBytes]);
+    for (const ws of this.authedClients) {
+      if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 512 * 1024) {
+        ws.send(packet, { binary: true });
+      }
+    }
+  }
+
   public getClientCount(): number {
     return this.authedClients.size;
   }

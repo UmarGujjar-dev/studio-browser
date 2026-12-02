@@ -124,6 +124,8 @@ export function App() {
   const imeRef = useRef<HTMLTextAreaElement | null>(null);
   const frameSizeRef = useRef({ width: 1280, height: 800 });
   const decodingFrameRef = useRef(false);
+  const pendingMouseMoveRef = useRef<{ x: number; y: number } | null>(null);
+  const rafMoveScheduledRef = useRef(false);
 
   const [connected, setConnected] = useState(false);
   const [tabs, setTabs] = useState<TabInfo[]>([]);
@@ -166,6 +168,7 @@ export function App() {
       wsRef.current.close();
     }
     const ws = new WebSocket(wsUrl);
+    ws.binaryType = 'arraybuffer';
     wsRef.current = ws;
 
     ws.onopen = () => {
@@ -178,6 +181,39 @@ export function App() {
     };
 
     ws.onmessage = (ev) => {
+      // Zero-lag binary frame path (~33% less data than base64 JSON, zero atob CPU)
+      if (ev.data instanceof ArrayBuffer) {
+        if (decodingFrameRef.current || ev.data.byteLength <= 8) return;
+        const view = new DataView(ev.data);
+        if (view.getUint16(0, false) !== 0x5342) return;
+        const w = view.getUint16(2, false);
+        const h = view.getUint16(4, false);
+        const fmt = view.getUint16(6, false);
+        frameSizeRef.current = { width: w, height: h };
+        decodingFrameRef.current = true;
+        const blob = new Blob([new Uint8Array(ev.data, 8)], { type: fmt === 2 ? 'image/webp' : 'image/jpeg' });
+        void createImageBitmap(blob)
+          .then((bitmap) => {
+            requestAnimationFrame(() => {
+              const canvas = canvasRef.current;
+              if (canvas) {
+                if (canvas.width !== w || canvas.height !== h) {
+                  canvas.width = w;
+                  canvas.height = h;
+                }
+                const ctx = canvas.getContext('2d', { alpha: false });
+                if (ctx) ctx.drawImage(bitmap, 0, 0, w, h);
+              }
+              bitmap.close();
+              decodingFrameRef.current = false;
+            });
+          })
+          .catch(() => {
+            decodingFrameRef.current = false;
+          });
+        return;
+      }
+
       try {
         const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
         if (msg.type === 'auth_ok') {
@@ -383,6 +419,22 @@ export function App() {
     }
     if (eventType === 'mousePressed') {
       imeRef.current?.focus();
+    }
+    if (eventType === 'mouseMoved') {
+      // Coalesce mouse moves to 1 per animation frame for zero-lag responsiveness
+      pendingMouseMoveRef.current = { x, y };
+      if (!rafMoveScheduledRef.current) {
+        rafMoveScheduledRef.current = true;
+        requestAnimationFrame(() => {
+          rafMoveScheduledRef.current = false;
+          const pt = pendingMouseMoveRef.current;
+          if (pt) {
+            pendingMouseMoveRef.current = null;
+            sendWs({ type: 'mouse', eventType: 'mouseMoved', x: pt.x, y: pt.y, button: 'left', clickCount: 0 });
+          }
+        });
+      }
+      return;
     }
     sendWs({
       type: 'mouse',

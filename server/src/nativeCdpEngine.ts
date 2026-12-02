@@ -237,75 +237,87 @@ export async function launchNativeChromium(options: {
   }
 
   const exe = findChromiumExecutable();
-  fs.mkdirSync(options.profileDir, { recursive: true });
+  const spawnWithProfile = async (dir: string): Promise<LaunchedBrowser> => {
+    fs.mkdirSync(dir, { recursive: true });
+    const args = [
+      '--remote-debugging-port=0',
+      `--user-data-dir=${dir}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-background-networking',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-ipc-flooding-protection',
+      '--disable-sync',
+      '--metrics-recording-only',
+      '--window-size=1280,800',
+    ];
+    if (!options.headed) {
+      args.push('--headless=new');
+    }
 
-  const args = [
-    '--remote-debugging-port=0',
-    `--user-data-dir=${options.profileDir}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-background-timer-throttling',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-    '--disable-sync',
-    '--metrics-recording-only',
-    '--window-size=1280,800',
-  ];
-
-  if (!options.headed) {
-    args.push('--headless=new');
-  }
-
-  const proc = spawn(exe, args, {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: !options.headed,
-  });
-
-  const wsEndpoint = await new Promise<string>((resolve, reject) => {
-    let stderrBuf = '';
-    const timeout = setTimeout(() => {
-      proc.kill();
-      reject(new Error(`Timed out waiting for Chromium CDP endpoint. Stderr: ${stderrBuf.slice(-400)}`));
-    }, 15000);
-
-    const onData = (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      stderrBuf += text;
-      const match = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s\r\n]+)/);
-      if (match) {
-        clearTimeout(timeout);
-        proc.stderr?.off('data', onData);
-        resolve(match[1]);
-      }
-    };
-
-    proc.stderr?.on('data', onData);
-    proc.once('exit', (code) => {
-      clearTimeout(timeout);
-      reject(new Error(`Chromium exited prematurely (code ${code}): ${stderrBuf.slice(-400)}`));
+    const proc = spawn(exe, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: !options.headed,
     });
-  });
 
-  const cdp = new NativeCdpConnection();
-  await cdp.connect(wsEndpoint);
+    const wsEndpoint = await new Promise<string>((resolve, reject) => {
+      let stderrBuf = '';
+      const timeout = setTimeout(() => {
+        proc.kill();
+        reject(new Error(`Timed out waiting for Chromium CDP endpoint. Stderr: ${stderrBuf.slice(-400)}`));
+      }, 15000);
 
-  return {
-    cdp,
-    process: proc,
-    wsEndpoint,
-    attached: false,
-    close: async () => {
-      try {
-        await cdp.send('Browser.close').catch(() => {});
-      } finally {
-        cdp.close();
-        if (!proc.killed) {
-          proc.kill();
+      const onData = (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        stderrBuf += text;
+        const match = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s\r\n]+)/);
+        if (match) {
+          clearTimeout(timeout);
+          proc.stderr?.off('data', onData);
+          resolve(match[1]);
         }
-      }
-    },
+      };
+
+      proc.stderr?.on('data', onData);
+      proc.once('exit', (code) => {
+        clearTimeout(timeout);
+        reject(new Error(`Chromium exited prematurely (code ${code}): ${stderrBuf.slice(-400)}`));
+      });
+    });
+
+    const cdp = new NativeCdpConnection();
+    await cdp.connect(wsEndpoint);
+
+    return {
+      cdp,
+      process: proc,
+      wsEndpoint,
+      attached: false,
+      close: async () => {
+        try {
+          await cdp.send('Browser.close').catch(() => {});
+        } finally {
+          cdp.close();
+          if (!proc.killed) {
+            proc.kill();
+          }
+        }
+      },
+    };
   };
+
+  try {
+    return await spawnWithProfile(options.profileDir);
+  } catch (err) {
+    // Windows Chrome exit code 21 = PROFILE_IN_USE (orphaned process after restart)
+    if (err instanceof Error && err.message.includes('code 21')) {
+      const fallbackDir = `${options.profileDir}-session-${Date.now()}`;
+      return await spawnWithProfile(fallbackDir);
+    }
+    throw err;
+  }
 }
 
 export function randomId(prefix: string): string {

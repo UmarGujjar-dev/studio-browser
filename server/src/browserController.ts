@@ -67,6 +67,7 @@ const KEY_CODES: Record<string, { code: string; keyCode: number }> = {
  */
 export class BrowserController {
   private browser: LaunchedBrowser | null = null;
+  private launchingBrowser: Promise<void> | null = null;
   private tabs = new Map<string, ManagedTab>();
   private attachingTargets = new Map<string, Promise<ManagedTab>>();
   private sessionToTab = new Map<string, string>();
@@ -92,6 +93,7 @@ export class BrowserController {
     public readonly policy: SecurityPolicy,
     public readonly audit: AuditLog,
     private readonly broadcast: (msg: WsServerToClientMessage) => void,
+    private readonly broadcastBinaryFrame?: (raw: Buffer, width: number, height: number, format?: 'jpeg' | 'webp') => void,
   ) {
     this.siteMemoryPath = path.join(dataDir, 'site-memory.json');
     this.loadSiteMemory();
@@ -153,6 +155,15 @@ export class BrowserController {
 
   public async ensureBrowser(profileName = 'default'): Promise<void> {
     if (this.browser) return;
+    if (this.launchingBrowser) return this.launchingBrowser;
+    this.launchingBrowser = this.launchBrowserInternal(profileName).finally(() => {
+      this.launchingBrowser = null;
+    });
+    return this.launchingBrowser;
+  }
+
+  private async launchBrowserInternal(profileName: string): Promise<void> {
+    if (this.browser) return;
 
     const profileDir = path.join(this.dataDir, 'profiles', profileName.replace(/[^a-zA-Z0-9_-]/g, '_'));
     const quarantineDir = path.join(this.dataDir, 'quarantine', this.sessionId);
@@ -188,13 +199,14 @@ export class BrowserController {
       const tabId = this.sessionToTab.get(sid);
       if (tabId && tabId === this.activeTabId && this.screencastWanted) {
         const meta = (params.metadata ?? {}) as { deviceWidth?: number; deviceHeight?: number };
-        this.broadcast({
-          type: 'frame',
-          data: String(params.data ?? ''),
-          width: meta.deviceWidth ?? this.viewport.width,
-          height: meta.deviceHeight ?? this.viewport.height,
-          timestamp: Date.now(),
-        });
+        const w = meta.deviceWidth ?? this.viewport.width;
+        const h = meta.deviceHeight ?? this.viewport.height;
+        const b64 = String(params.data ?? '');
+        if (this.broadcastBinaryFrame) {
+          this.broadcastBinaryFrame(Buffer.from(b64, 'base64'), w, h, 'jpeg');
+        } else {
+          this.broadcast({ type: 'frame', data: b64, width: w, height: h, timestamp: Date.now() });
+        }
       }
     });
 
@@ -386,7 +398,17 @@ export class BrowserController {
         cdp.send('DOM.enable', {}, sid),
         cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid),
         cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid),
-        cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sid),
+        cdp.send(
+          'Fetch.enable',
+          {
+            patterns: [
+              { urlPattern: 'http://*', requestStage: 'Request' },
+              { urlPattern: 'https://*', requestStage: 'Request' },
+              { urlPattern: 'file://*', requestStage: 'Request' },
+            ],
+          },
+          sid,
+        ),
       ]);
 
       await this.applyEmulationToTab(tab);
@@ -1158,7 +1180,7 @@ export class BrowserController {
     return inspected;
   }
 
-  public async screenshot(annotate = false): Promise<{ base64: string; mimeType: 'image/jpeg' }> {
+  public async screenshot(annotate = false, format: 'webp' | 'jpeg' = 'webp'): Promise<{ base64: string; mimeType: 'image/webp' | 'image/jpeg' }> {
     await this.ensureBrowser();
     const tab = this.getActiveTab();
     const cdp = this.browser!.cdp;
@@ -1189,8 +1211,8 @@ export class BrowserController {
     }
 
     try {
-      const res = await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 80 }, tab.sessionId);
-      return { base64: res.data, mimeType: 'image/jpeg' };
+      const res = await cdp.send<{ data: string }>('Page.captureScreenshot', { format, quality: 78 }, tab.sessionId);
+      return { base64: res.data, mimeType: format === 'webp' ? 'image/webp' : 'image/jpeg' };
     } finally {
       if (annotate) {
         await cdp.send('Runtime.evaluate', { expression: `document.getElementById('__sb_som_overlay__')?.remove()` }, tab.sessionId).catch(() => { });

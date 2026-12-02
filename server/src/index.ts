@@ -76,7 +76,13 @@ async function main() {
   const wsPort = await wsBridge.start(19222);
   const wsOrigin = `ws://127.0.0.1:${wsPort}`;
 
-  controller = new BrowserController(dataDir, policy, audit, (msg) => wsBridge.broadcast(msg));
+  controller = new BrowserController(
+    dataDir,
+    policy,
+    audit,
+    (msg) => wsBridge.broadcast(msg),
+    (raw, w, h, fmt) => wsBridge.broadcastBinaryFrame(raw, w, h, fmt),
+  );
 
   // Pre-warm browser pool asynchronously so first navigation is instant
   void controller.ensureBrowser().catch(() => {});

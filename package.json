@@ -28,6 +28,7 @@
   "scripts": {
     "build": "npm --prefix ui run build && npm --prefix server run build",
     "test": "npm --prefix server test",
+    "bench": "npm --prefix server run bench",
     "install-plugin": "node ./bin/cli.mjs install",
     "uninstall-plugin": "node ./bin/cli.mjs uninstall"
   },
