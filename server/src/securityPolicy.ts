@@ -88,6 +88,7 @@ export class SecurityPolicy {
   constructor(initial?: Partial<PolicyConfig>) {
     this.config = {
       allowLocalhost: initial?.allowLocalhost ?? true,
+      allowAgentLogin: initial?.allowAgentLogin ?? false,
       blockedDomains: initial?.blockedDomains ?? [],
       confirmDomains: initial?.confirmDomains ?? [],
       leanMode: initial?.leanMode ?? false,
@@ -176,35 +177,50 @@ export class SecurityPolicy {
   }
 
   /**
-   * Server-level hard block on password, credit-card, and OTP fields.
-   * Cannot be overridden by LLM prompts.
+   * Server-level hard block on payment cards & OTP fields.
+   * Password fields are blocked by default unless the user explicitly enables
+   * "Allow Agent Login" in the Studio Browser toolbar (e.g. for WordPress/staging logins).
    */
   public checkSensitiveInputHardBlock(fp: ElementFingerprint): { blocked: boolean; reason?: string } {
     const inputType = (fp.inputType ?? '').toLowerCase();
     const ac = (fp.autocomplete ?? '').toLowerCase();
 
-    if (inputType === 'password') {
-      return {
-        blocked: true,
-        reason: 'Hard-blocked: Agent cannot type into password fields. Use browser_request_human_control.',
-      };
-    }
-    if (ac && SENSITIVE_AUTOCOMPLETE.has(ac)) {
-      return {
-        blocked: true,
-        reason: `Hard-blocked: Agent cannot type into sensitive field (autocomplete="${ac}"). Use browser_request_human_control.`,
-      };
-    }
-    if (SENSITIVE_FIELD_REGEX.test(fp.name)) {
-      return {
-        blocked: true,
-        reason: `Hard-blocked: Target field "${fp.name}" appears to be a password/payment/OTP input. Use browser_request_human_control.`,
-      };
-    }
+    // Payment iframes & credit card fields are ALWAYS hard-blocked
     if (/js\.stripe\.com|checkout\.stripe\.com|pay\.google\.com|braintreegateway\.com/i.test(fp.frameUrl)) {
       return {
         blocked: true,
         reason: 'Hard-blocked: Agent cannot type inside payment card iframes. Use browser_request_human_control.',
+      };
+    }
+    if (ac && (ac.startsWith('cc-') || ac === 'one-time-code')) {
+      return {
+        blocked: true,
+        reason: `Hard-blocked: Agent cannot type into payment/OTP field (autocomplete="${ac}"). Use browser_request_human_control.`,
+      };
+    }
+
+    // Password fields: blocked unless user explicitly enabled Allow Agent Login
+    const isPassword =
+      inputType === 'password' ||
+      ac === 'current-password' ||
+      ac === 'new-password' ||
+      /\b(password|passwd|passcode)\b/i.test(fp.name);
+
+    if (isPassword) {
+      if (this.config.allowAgentLogin) {
+        return { blocked: false };
+      }
+      return {
+        blocked: true,
+        reason:
+          'Hard-blocked: Password typing is disabled by default. Enable "🔓 Agent Login" in Studio Browser toolbar or use browser_request_human_control.',
+      };
+    }
+
+    if (SENSITIVE_FIELD_REGEX.test(fp.name)) {
+      return {
+        blocked: true,
+        reason: `Hard-blocked: Target field "${fp.name}" appears to be a payment/OTP/SSN input. Use browser_request_human_control.`,
       };
     }
     return { blocked: false };

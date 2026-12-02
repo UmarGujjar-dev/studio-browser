@@ -450,11 +450,12 @@ async function main() {
       },
       {
         name: 'app_update_policy',
-        description: 'Updates Studio Browser security/lean-mode policy from the UI.',
+        description: 'Updates Studio Browser security/login/lean-mode policy from the UI.',
         inputSchema: {
           type: 'object',
           properties: {
             allowLocalhost: { type: 'boolean' },
+            allowAgentLogin: { type: 'boolean' },
             leanMode: { type: 'boolean' },
           },
         },
@@ -794,6 +795,7 @@ async function main() {
         case 'app_update_policy': {
           const updated = policy.updateConfig({
             allowLocalhost: typeof args.allowLocalhost === 'boolean' ? args.allowLocalhost : undefined,
+            allowAgentLogin: typeof args.allowAgentLogin === 'boolean' ? args.allowAgentLogin : undefined,
             leanMode: typeof args.leanMode === 'boolean' ? args.leanMode : undefined,
           });
           return {

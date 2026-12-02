@@ -312,3 +312,58 @@ body,
 .sb-log-muted {
   color: var(--color-text-secondary, #9aa0a6);
 }
+
+/* Claude-style Blue Hover Highlight & Floating Tag Pill */
+.sb-hover-box {
+  position: absolute;
+  border: 2px solid #3b82f6;
+  background: rgba(59, 130, 246, 0.14);
+  pointer-events: none;
+  z-index: 35;
+  border-radius: 2px;
+  transition: left 40ms linear, top 40ms linear, width 40ms linear, height 40ms linear;
+}
+
+.sb-hover-tag {
+  position: absolute;
+  top: -22px;
+  left: -2px;
+  background: #2563eb;
+  color: #fff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* Floating Bottom Picker Pill Bar (like Claude Studio Browser) */
+.sb-picker-dock {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(17, 19, 24, 0.94);
+  border: 1px solid rgba(59, 130, 246, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.sb-picked-thumb {
+  width: 100%;
+  max-height: 110px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-primary, #2c2f36);
+  background: #0b0c0e;
+  margin-bottom: 6px;
+}

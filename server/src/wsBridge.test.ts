@@ -11,7 +11,7 @@ describe('WsBridge token-only authentication', () => {
           type: 'auth_ok',
           tabs: [],
           controlMode: 'agent',
-          policy: { allowLocalhost: true, blockedDomains: [], confirmDomains: [], leanMode: false },
+          policy: { allowLocalhost: true, allowAgentLogin: false, blockedDomains: [], confirmDomains: [], leanMode: false },
           emulation: { device: 'desktop', colorScheme: 'system', network: 'online' },
           recordingMacro: false,
         });

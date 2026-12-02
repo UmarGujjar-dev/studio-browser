@@ -17,6 +17,7 @@ type ControlMode = 'agent' | 'user';
 
 interface PolicyConfig {
   allowLocalhost: boolean;
+  allowAgentLogin: boolean;
   leanMode: boolean;
 }
 
@@ -73,10 +74,19 @@ interface InspectedElement {
   id?: string;
   classes: string[];
   selector: string;
+  label: string;
+  outerHtml: string;
+  componentName?: string;
   role: string;
   text: string;
   bbox: { x: number; y: number; width: number; height: number };
-  styles: { color: string; backgroundColor: string; fontSize: string; fontFamily: string; display: string };
+  styles: { color: string; backgroundColor: string; fontSize: string; fontFamily: string; display: string; padding: string; margin: string };
+  screenshotBase64?: string;
+}
+
+interface HoverHighlight {
+  label: string;
+  bbox: { x: number; y: number; width: number; height: number };
 }
 
 interface DevLogEntry {
@@ -98,10 +108,12 @@ export function App() {
   const [urlInput, setUrlInput] = useState('');
   const [controlMode, setControlMode] = useState<ControlMode>('agent');
   const [humanBanner, setHumanBanner] = useState<string | undefined>();
-  const [policy, setPolicy] = useState<PolicyConfig>({ allowLocalhost: true, leanMode: false });
+  const [policy, setPolicy] = useState<PolicyConfig>({ allowLocalhost: true, allowAgentLogin: false, leanMode: false });
   const [emulation, setEmulation] = useState<EmulationConfig>({ device: 'desktop', colorScheme: 'system', network: 'online' });
   const [inspectMode, setInspectMode] = useState(false);
+  const [hoverBox, setHoverBox] = useState<HoverHighlight | null>(null);
   const [inspected, setInspected] = useState<InspectedElement | null>(null);
+  const lastHoverTsRef = useRef(0);
   const [recordingMacro, setRecordingMacro] = useState(false);
   const [popup, setPopup] = useState<ActivePopup | null>(null);
   const [promptInput, setPromptInput] = useState('');
@@ -212,6 +224,8 @@ export function App() {
         } else if (msg.type === 'dev_log') {
           setDevLogs((prev) => [...prev.slice(-150), msg.entry as DevLogEntry]);
           if (typeof msg.detectedUrl === 'string') setDevDetectedUrl(msg.detectedUrl);
+        } else if (msg.type === 'hover_highlight') {
+          setHoverBox((msg.highlight as HoverHighlight | null) ?? null);
         } else if (msg.type === 'inspected') {
           setInspected(msg.element as InspectedElement);
         } else if (msg.type === 'emulation' && msg.emulation) {
@@ -315,6 +329,12 @@ export function App() {
     if (inspectMode) {
       if (eventType === 'mousePressed') {
         sendWs({ type: 'inspect_at', x, y });
+      } else if (eventType === 'mouseMoved') {
+        const now = Date.now();
+        if (now - lastHoverTsRef.current > 60) {
+          lastHoverTsRef.current = now;
+          sendWs({ type: 'hover_at', x, y });
+        }
       }
       return;
     }
@@ -428,6 +448,12 @@ export function App() {
     await mcpAppRef.current?.callServerTool({ name: 'app_update_policy', arguments: { leanMode: next } }).catch(() => {});
   };
 
+  const toggleAgentLogin = async () => {
+    const next = !policy.allowAgentLogin;
+    setPolicy((p) => ({ ...p, allowAgentLogin: next }));
+    await mcpAppRef.current?.callServerTool({ name: 'app_update_policy', arguments: { allowAgentLogin: next } }).catch(() => {});
+  };
+
   return (
     <div className="sb-shell">
       {/* Tab Bar */}
@@ -496,14 +522,23 @@ export function App() {
         </select>
 
         <button
-          className={`sb-icon-btn ${inspectMode ? 'active' : ''}`}
+          className={`sb-icon-btn ${inspectMode ? 'primary' : ''}`}
           onClick={() => {
             setInspectMode((m) => !m);
             setInspected(null);
+            setHoverBox(null);
           }}
-          title="Visual Element Inspector — click any element to inspect & send to chat"
+          title="Pick Element — hover to highlight & click to send HTML, styles, selector, and screenshot to chat"
         >
-          🎯 Inspect
+          ▸ Pick
+        </button>
+
+        <button
+          className={`sb-icon-btn ${policy.allowAgentLogin ? 'warning' : ''}`}
+          onClick={toggleAgentLogin}
+          title="Allow Agent Login — when enabled, the agent can type user-provided login passwords in Studio Browser"
+        >
+          {policy.allowAgentLogin ? '🔓 Login: Agent' : '🔒 Login: You'}
         </button>
 
         <button
@@ -617,16 +652,56 @@ export function App() {
           />
         )}
 
+        {/* Claude-style Blue Hover Highlight Box & Floating Tag Pill */}
+        {inspectMode && hoverBox && (
+          <div
+            className="sb-hover-box"
+            style={{
+              left: `${(hoverBox.bbox.x / frameSizeRef.current.width) * 100}%`,
+              top: `${(hoverBox.bbox.y / frameSizeRef.current.height) * 100}%`,
+              width: `${(hoverBox.bbox.width / frameSizeRef.current.width) * 100}%`,
+              height: `${(hoverBox.bbox.height / frameSizeRef.current.height) * 100}%`,
+            }}
+          >
+            <div className="sb-hover-tag">{hoverBox.label}</div>
+          </div>
+        )}
+
+        {/* Floating Bottom Picker Dock (like Claude Studio Browser) */}
+        {inspectMode && (
+          <div className="sb-picker-dock">
+            <span style={{ color: '#60a5fa', fontWeight: 600 }}>▸ Element Picker Active</span>
+            <span className="sb-log-muted">Click any element to send to chat</span>
+            <button
+              className="sb-icon-btn"
+              onClick={() => {
+                setInspectMode(false);
+                setHoverBox(null);
+                setInspected(null);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {inspected && (
-          <div className="sb-floating-menu" style={{ right: 12, bottom: 12, minWidth: 260, padding: 10 }}>
+          <div className="sb-floating-menu" style={{ right: 12, bottom: 56, width: 290, padding: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-              <strong>🎯 {inspected.selector}</strong>
+              <strong>▸ {inspected.label}</strong>
               <button className="sb-tab-close" onClick={() => setInspected(null)}>×</button>
             </div>
+            {inspected.screenshotBase64 && (
+              <img
+                className="sb-picked-thumb"
+                src={`data:image/jpeg;base64,${inspected.screenshotBase64}`}
+                alt={inspected.label}
+              />
+            )}
             <div className="sb-log-muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
-              <div>Box: {inspected.bbox.width}×{inspected.bbox.height} at ({inspected.bbox.x}, {inspected.bbox.y})</div>
-              <div>Font: {inspected.styles.fontSize} {inspected.styles.fontFamily}</div>
-              <div>Color: {inspected.styles.color}</div>
+              <div>Selector: <code>{inspected.selector}</code></div>
+              {inspected.componentName && <div>Component: <code>{inspected.componentName}</code></div>}
+              <div>Box: {inspected.bbox.width}×{inspected.bbox.height} | {inspected.styles.fontSize} {inspected.styles.fontFamily}</div>
               {inspected.text && <div>Text: "{inspected.text.slice(0, 60)}"</div>}
             </div>
             {canContext && (
@@ -634,13 +709,23 @@ export function App() {
                 className="sb-icon-btn primary"
                 style={{ marginTop: 8, width: '100%' }}
                 onClick={async () => {
+                  const summary = [
+                    `Picked Element: <${inspected.tag}> (${inspected.selector})`,
+                    inspected.componentName ? `Component: ${inspected.componentName}` : '',
+                    `Bounding Box: ${inspected.bbox.width}x${inspected.bbox.height} at (${inspected.bbox.x}, ${inspected.bbox.y})`,
+                    `Styles: ${JSON.stringify(inspected.styles)}`,
+                    `HTML: ${inspected.outerHtml}`,
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
                   await mcpAppRef.current?.updateModelContext({
-                    content: [{ type: 'text', text: `Inspected Element:\n${JSON.stringify(inspected, null, 2)}` }],
+                    content: [{ type: 'text', text: summary }],
                   });
                   setInspectMode(false);
+                  setHoverBox(null);
                   setInspected(null);
                   setContextAttached(true);
-                  setTimeout(() => setContextAttached(false), 2000);
+                  setTimeout(() => setContextAttached(false), 2500);
                 }}
               >
                 Send Element to Chat

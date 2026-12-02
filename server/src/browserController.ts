@@ -391,10 +391,12 @@ export class BrowserController {
 
       await this.applyEmulationToTab(tab);
 
-      if (makeActive || !this.activeTabId) {
-        await this.switchTab(id);
-      } else {
-        this.broadcastTabsSync();
+      if (this.tabs.has(id)) {
+        if (makeActive || !this.activeTabId) {
+          await this.switchTab(id);
+        } else {
+          this.broadcastTabsSync();
+        }
       }
       return tab;
     })();
@@ -554,10 +556,19 @@ export class BrowserController {
 
   public async newTab(url = 'about:blank'): Promise<TabInfo[]> {
     await this.ensureBrowser();
-    const created = await this.browser!.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
-    const tab = await this.attachPageTarget(created.targetId, 'about:blank', 'New Tab', true);
+    let targetUrl = 'about:blank';
     if (url && url !== 'about:blank') {
-      await this.navigate(url);
+      const normalized = /^[a-zA-Z]+:\/\//.test(url) ? url : `https://${url}`;
+      const check = await this.policy.validateUrl(normalized);
+      if (!check.allowed) {
+        throw new Error(check.reason ?? 'Navigation blocked by security policy');
+      }
+      targetUrl = normalized;
+    }
+    const created = await this.browser!.cdp.send<{ targetId: string }>('Target.createTarget', { url: targetUrl });
+    await this.attachPageTarget(created.targetId, targetUrl, 'New Tab', true);
+    if (targetUrl !== 'about:blank') {
+      await new Promise((r) => setTimeout(r, 400));
     }
     return this.getTabs();
   }
@@ -1023,7 +1034,40 @@ export class BrowserController {
   }
 
   /**
-   * Visual Element Inspector for developers ("Pick Element -> Send to Chat").
+   * Fast live hover hit-test for Claude-style blue highlight box + tag pill.
+   */
+  public async hoverElementAt(x: number, y: number): Promise<void> {
+    if (!this.browser || !this.activeTabId) return;
+    const tab = this.tabs.get(this.activeTabId);
+    if (!tab) return;
+    const expr = `(() => {
+      const el = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)});
+      if (!el || el === document.documentElement || el === document.body) return null;
+      const r = el.getBoundingClientRect();
+      const cls = Array.from(el.classList || []).slice(0, 2).join('.');
+      const label = el.tagName.toLowerCase() + (el.id ? '#' + el.id : cls ? '.' + cls : '');
+      return {
+        label,
+        bbox: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
+      };
+    })()`;
+    try {
+      const res = await this.browser.cdp.send<{ result?: { value?: { label: string; bbox: { x: number; y: number; width: number; height: number } } | null } }>(
+        'Runtime.evaluate',
+        { expression: expr, returnByValue: true },
+        tab.sessionId,
+        1500,
+      );
+      this.broadcast({ type: 'hover_highlight', highlight: res.result?.value ?? null });
+    } catch {
+      // ignore transient eval errors during navigation
+    }
+  }
+
+  /**
+   * Claude-style Visual Element Picker:
+   * Captures selector, label, outerHTML, React/Elementor component name,
+   * computed styles, and a cropped JPEG screenshot of the picked element.
    */
   public async inspectElementAt(x: number, y: number): Promise<InspectedElement | null> {
     await this.ensureBrowser();
@@ -1037,20 +1081,43 @@ export class BrowserController {
       let sel = el.tagName.toLowerCase();
       if (el.id) sel += '#' + el.id;
       else if (classes.length) sel += '.' + classes.slice(0, 3).join('.');
+      const label = el.tagName.toLowerCase() + (el.id ? '#' + el.id : classes[0] ? '.' + classes[0] : '');
+
+      // Detect React Fiber or WordPress Elementor widget name
+      let componentName;
+      const fiberKey = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+      if (fiberKey) {
+        let f = el[fiberKey];
+        for (let i = 0; i < 8 && f; i++) {
+          if (typeof f.type === 'function' && f.type.name) { componentName = f.type.name; break; }
+          f = f.return;
+        }
+      }
+      if (!componentName) {
+        const widget = el.closest('[data-widget_type]')?.getAttribute('data-widget_type');
+        if (widget) componentName = 'Elementor:' + widget;
+      }
+
+      const outerHtml = (el.outerHTML || '').replace(/\\s+/g, ' ').slice(0, 600);
       return {
         tag: el.tagName.toLowerCase(),
         id: el.id || undefined,
         classes,
         selector: sel,
+        label,
+        outerHtml,
+        componentName,
         role: el.getAttribute('role') || el.tagName.toLowerCase(),
-        text: (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
+        text: (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 140),
         bbox: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
         styles: {
           color: s.color,
           backgroundColor: s.backgroundColor,
           fontSize: s.fontSize,
           fontFamily: s.fontFamily.split(',')[0],
-          display: s.display
+          display: s.display,
+          padding: s.padding,
+          margin: s.margin
         }
       };
     })()`;
@@ -1061,6 +1128,31 @@ export class BrowserController {
     );
     const inspected = res.result?.value ?? null;
     if (inspected) {
+      // Capture cropped element screenshot (just like Claude's picked element preview)
+      if (inspected.bbox.width > 4 && inspected.bbox.height > 4) {
+        try {
+          const pad = 8;
+          const shot = await this.browser!.cdp.send<{ data: string }>(
+            'Page.captureScreenshot',
+            {
+              format: 'jpeg',
+              quality: 80,
+              clip: {
+                x: Math.max(0, inspected.bbox.x - pad),
+                y: Math.max(0, inspected.bbox.y - pad),
+                width: Math.min(800, inspected.bbox.width + pad * 2),
+                height: Math.min(600, inspected.bbox.height + pad * 2),
+                scale: 1,
+              },
+            },
+            tab.sessionId,
+            3000,
+          );
+          inspected.screenshotBase64 = shot.data;
+        } catch {
+          // optional clip screenshot
+        }
+      }
       this.broadcast({ type: 'inspected', element: inspected });
     }
     return inspected;
@@ -1154,6 +1246,10 @@ export class BrowserController {
     }
     if (msg.type === 'set_emulation') {
       await this.setEmulation(msg.emulation);
+      return;
+    }
+    if (msg.type === 'hover_at') {
+      await this.hoverElementAt(msg.x, msg.y);
       return;
     }
     if (msg.type === 'inspect_at') {

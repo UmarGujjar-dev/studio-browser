@@ -120,6 +120,7 @@ export interface ActionTimelineEntry {
 
 export interface PolicyConfig {
   allowLocalhost: boolean;
+  allowAgentLogin: boolean;
   blockedDomains: string[];
   confirmDomains: string[];
   leanMode: boolean;
@@ -136,6 +137,9 @@ export interface InspectedElement {
   id?: string;
   classes: string[];
   selector: string;
+  label: string;
+  outerHtml: string;
+  componentName?: string;
   role: string;
   text: string;
   bbox: { x: number; y: number; width: number; height: number };
@@ -145,7 +149,15 @@ export interface InspectedElement {
     fontSize: string;
     fontFamily: string;
     display: string;
+    padding: string;
+    margin: string;
   };
+  screenshotBase64?: string;
+}
+
+export interface HoverHighlight {
+  label: string;
+  bbox: { x: number; y: number; width: number; height: number };
 }
 
 export type WsServerToClientMessage =
@@ -159,6 +171,7 @@ export type WsServerToClientMessage =
   | { type: 'console'; entry: ConsoleEntry }
   | { type: 'network'; entry: NetworkEntry }
   | { type: 'dev_log'; entry: { timestamp: number; stream: string; text: string }; running: boolean; detectedUrl?: string }
+  | { type: 'hover_highlight'; highlight: HoverHighlight | null }
   | { type: 'inspected'; element: InspectedElement }
   | { type: 'emulation'; emulation: EmulationConfig }
   | { type: 'macro_state'; recording: boolean };
@@ -176,6 +189,7 @@ export type WsClientToServerMessage =
   | { type: 'tab_action'; action: 'new' | 'switch' | 'close'; tabId?: string }
   | { type: 'set_control_mode'; mode: ControlMode }
   | { type: 'resolve_popup'; id: string; accepted: boolean; value?: string | string[] }
+  | { type: 'hover_at'; x: number; y: number }
   | { type: 'inspect_at'; x: number; y: number }
   | { type: 'set_emulation'; emulation: Partial<EmulationConfig> }
   | { type: 'macro_toggle'; action: 'start' | 'stop' | 'cancel'; name?: string };
