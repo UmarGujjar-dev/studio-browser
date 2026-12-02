@@ -1,5 +1,11 @@
 {
   "name": "studio-browser",
-  "version": "1.0.0",
-  "description": "Embedded live interactive AI browser inside Antigravity Studio with CDP screencast, native popup overlays, frame-aware [eN] refs, browser_batch, browser_find, post-action diffs, human handoff, and hardened security."
+  "displayName": "Studio Browser",
+  "version": "1.2.0",
+  "description": "Embedded live interactive AI browser inside Antigravity Studio with native zero-Playwright CDP engine, live blue Element Picker, Login toggle, Dev Server runner, and hardened security.",
+  "suggestedPrompts": [
+    "Open https://velvoot.com in Studio Browser and inspect the main hero button.",
+    "Open my local dev server in Studio Browser, switch to Mobile view, and check console errors.",
+    "Use browser_parallel to read two documentation URLs concurrently and compare them."
+  ]
 }

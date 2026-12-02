@@ -85,13 +85,22 @@ if (cmd === 'install' || cmd === '--install') {
   }
   run('npm', ['run', 'build'], path.join(ROOT, 'ui'));
 
-  console.log(`3/3 Linking plugin to ${PLUGIN_DIR}...`);
-  fs.mkdirSync(path.dirname(PLUGIN_DIR), { recursive: true });
+  console.log(`3/3 Copying plugin bundle to ${PLUGIN_DIR}...`);
   if (fs.existsSync(PLUGIN_DIR)) {
     fs.rmSync(PLUGIN_DIR, { recursive: true, force: true });
   }
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  fs.symlinkSync(ROOT, PLUGIN_DIR, linkType);
+  fs.mkdirSync(path.join(PLUGIN_DIR, 'server'), { recursive: true });
+  fs.mkdirSync(path.join(PLUGIN_DIR, 'ui'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'plugin.json'), path.join(PLUGIN_DIR, 'plugin.json'));
+  fs.copyFileSync(path.join(ROOT, 'mcp_config.json'), path.join(PLUGIN_DIR, 'mcp_config.json'));
+  fs.cpSync(path.join(ROOT, 'skills'), path.join(PLUGIN_DIR, 'skills'), { recursive: true });
+  if (fs.existsSync(path.join(ROOT, 'rules'))) {
+    fs.cpSync(path.join(ROOT, 'rules'), path.join(PLUGIN_DIR, 'rules'), { recursive: true });
+  }
+  fs.copyFileSync(path.join(ROOT, 'server', 'package.json'), path.join(PLUGIN_DIR, 'server', 'package.json'));
+  fs.cpSync(path.join(ROOT, 'server', 'dist'), path.join(PLUGIN_DIR, 'server', 'dist'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'server', 'node_modules'), path.join(PLUGIN_DIR, 'server', 'node_modules'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'ui', 'dist'), path.join(PLUGIN_DIR, 'ui', 'dist'), { recursive: true });
 
   console.log('\nStudio Browser installed successfully!');
   console.log('Open it from Antigravity Studio via the "+" side pane menu or left sidebar.');
