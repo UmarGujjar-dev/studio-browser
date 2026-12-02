@@ -1,0 +1,5 @@
+{
+  "name": "studio-browser",
+  "version": "1.0.0",
+  "description": "Embedded live interactive AI browser inside Antigravity Studio with CDP screencast, native popup overlays, frame-aware [eN] refs, browser_batch, browser_find, post-action diffs, human handoff, and hardened security."
+}

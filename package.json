@@ -1,0 +1,42 @@
+{
+  "name": "studio-browser",
+  "version": "1.0.0",
+  "description": "Native zero-Playwright live interactive AI browser plugin for Antigravity Studio",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "studio-browser": "./bin/cli.mjs"
+  },
+  "files": [
+    "plugin.json",
+    "mcp_config.json",
+    "skills",
+    "bin",
+    "server/package.json",
+    "server/tsconfig.json",
+    "server/src",
+    "server/dist",
+    "ui/package.json",
+    "ui/tsconfig.json",
+    "ui/vite.config.ts",
+    "ui/index.html",
+    "ui/src",
+    "ui/dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "npm --prefix ui run build && npm --prefix server run build",
+    "test": "npm --prefix server test",
+    "install-plugin": "node ./bin/cli.mjs install",
+    "uninstall-plugin": "node ./bin/cli.mjs uninstall"
+  },
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "mcp-app",
+    "ai-browser",
+    "cdp",
+    "devtools"
+  ]
+}

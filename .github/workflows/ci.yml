@@ -1,0 +1,37 @@
+name: Studio Browser CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Studio Browser UI (single-file MCP App)
+        working-directory: ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Build Studio Browser Server (TypeScript)
+        working-directory: server
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Run Unit, Security, Native CDP E2E & MCP Protocol Tests
+        working-directory: server
+        env:
+          STUDIO_BROWSER_BIN: /usr/bin/google-chrome
+        run: npm test

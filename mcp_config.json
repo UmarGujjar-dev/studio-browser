@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "studio-browser": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/server/dist/index.js",
+        "--data-dir=${PLUGIN_DATA}"
+      ]
+    }
+  }
+}
